@@ -225,7 +225,7 @@ WindowDialog {
         }
     }
 
-    // The kill switch holds traffic back (sing-box died): let it out again
+    // The kill switch holds traffic back (Xray died): let it out again
     NoticeBox {
         visible: Vpn.blocking
         Layout.fillWidth: true
@@ -251,7 +251,7 @@ WindowDialog {
         StyledButton {
             text: Vpn.isRoutingBusy ? Translation.tr("Applying...") : Translation.tr("Apply")
             enabled: Vpn.busy === ""
-            onClicked: Vpn.applyRouting(false)
+            onClicked: Vpn.applyRouting()
         }
     }
 

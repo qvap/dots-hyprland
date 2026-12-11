@@ -689,18 +689,15 @@ Singleton {
             }
 
             property JsonObject vpn: JsonObject {
-                // The old custom_rules.json (and subscription URL) was read
-                // into the routing below / the overlay (services/Vpn.qml)
-                property bool migrated: false
                 // Send a device id (x-hwid) with the subscription request:
                 // some providers limit devices by it
                 property bool sendHwid: false
                 // Split routing, put in force by "Apply" (VPN details >
-                // Routing; restarts sing-box). Syntax: scripts/vpn/routing.py
+                // Routing; restarts Xray). Syntax: scripts/vpn/routing.py
                 property JsonObject routing: JsonObject {
                     property string defaultRoute: "proxy" // Unmatched traffic: "proxy" | "direct" | "provider"
                     // First match wins: { action: "proxy" | "direct" | "block", match: ["geoip:ru",
-                    // "geosite:youtube", "domain:example.com", "process:steam", ...], enabled: true }
+                    // "geosite:youtube", "domain:example.com", "protocol:quic", ...], enabled: true }
                     property list<var> rules: []
                     property bool fakeip: false // Fake DNS answers for the TUN; may break some apps
                     property string remoteDns: "8.8.8.8" // DoH server, queried through the proxy

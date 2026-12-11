@@ -454,7 +454,7 @@ ApplicationWindow {
                 id: autostartSwitch
                 buttonIcon: "start"
                 text: Vpn.busy === "autostart" ? Translation.tr("Applying...") : Translation.tr("Start at boot")
-                enabled: Vpn.busy === ""
+                enabled: Vpn.busy === "" && Vpn.managed && Vpn.profiles.length > 0
                 checked: Vpn.enabled
                 onCheckedChanged: {
                     if (checked !== Vpn.enabled)
@@ -474,7 +474,7 @@ ApplicationWindow {
                 id: killswitchSwitch
                 buttonIcon: "gpp_maybe"
                 text: Vpn.busy === "killswitch" ? Translation.tr("Applying...") : Translation.tr("Kill switch")
-                enabled: Vpn.busy === ""
+                enabled: Vpn.busy === "" && Vpn.managed
                 checked: Vpn.killswitch
                 onCheckedChanged: {
                     if (checked !== Vpn.killswitch)
@@ -491,7 +491,7 @@ ApplicationWindow {
 
             NoticeBox {
                 Layout.fillWidth: true
-                text: Translation.tr("While the VPN is on, the kill switch lets traffic out only through the tunnel (and to the local network). If sing-box crashes, everything stays blocked until the VPN is back or you release the block; turning the VPN off lifts it. Needs nftables.")
+                text: Translation.tr("The kill switch blocks non-local traffic outside the Xray tunnel until you turn the VPN off or release the block.")
             }
 
             ConfigRow {
@@ -508,7 +508,7 @@ ApplicationWindow {
             }
 
             ConfigRow {
-                visible: !Vpn.passwordless
+                visible: Vpn.installed && Vpn.managed && !Vpn.passwordless
                 uniform: true
                 ActionButton {
                     text: Translation.tr("Turn on/off without password")
@@ -609,12 +609,12 @@ ApplicationWindow {
                 uniform: true
                 ActionButton {
                     text: Vpn.busy === "subscribe" ? Translation.tr("Loading...") : Translation.tr("Load subscription")
-                    enabled: Vpn.busy === "" && detailsSubscriptionField.text.trim().length > 0
+                    enabled: Vpn.busy === "" && Vpn.installed && detailsSubscriptionField.text.trim().length > 0
                     onClicked: Vpn.subscribe(detailsSubscriptionField.text)
                 }
                 ActionButton {
                     text: Vpn.busy === "update" ? Translation.tr("Updating...") : Translation.tr("Update subscription")
-                    enabled: Vpn.busy === "" && Vpn.hasSubscription
+                    enabled: Vpn.busy === "" && Vpn.installed && Vpn.hasSubscription
                     onClicked: Vpn.updateSubscription()
                 }
             }
@@ -645,7 +645,7 @@ ApplicationWindow {
                     property bool oneClicked: false
                     property string originalText: Vpn.busy === "unsubscribe" ? Translation.tr("Loading...") : Translation.tr("Delete subscription")
                     text: deleteSubscriptionButton.oneClicked ? Translation.tr("Click again to confirm") : deleteSubscriptionButton.originalText
-                    enabled: Vpn.busy === "" && (Vpn.hasSubscription || Vpn.profiles.length > 0)
+                    enabled: Vpn.busy === "" && Vpn.managed && Vpn.profiles.length > 0
                     onClicked: {
                         if (deleteSubscriptionButton.oneClicked === false) {
                             deleteSubscriptionButton.oneClicked = true;
@@ -677,9 +677,9 @@ ApplicationWindow {
             }
 
             NoticeBox {
-                visible: Vpn.profiles.some(p => p.xray)
+                visible: Vpn.profiles.some(p => p.insecure)
                 Layout.fillWidth: true
-                text: Translation.tr("Nodes marked \"xray\" (gRPC, XHTTP) run through Xray (xray.service): sing-box cannot carry them itself.")
+                text: Translation.tr("Some nodes request insecure TLS. Xray still verifies their certificates.")
             }
 
             Repeater {
@@ -786,22 +786,12 @@ ApplicationWindow {
             {
                 displayName: "Geosite",
                 value: "geosite",
-                hint: "youtube\ncategory-ru\ndiscord@metacubex"
+                hint: "youtube\ncategory-ru"
             },
             {
                 displayName: "GeoIP",
                 value: "geoip",
                 hint: "ru\ntelegram"
-            },
-            {
-                displayName: Translation.tr("App"),
-                value: "process",
-                hint: "telegram-desktop\nsteam"
-            },
-            {
-                displayName: Translation.tr("App path"),
-                value: "path",
-                hint: "/usr/bin/firefox"
             },
             {
                 displayName: Translation.tr("Protocol"),
@@ -818,12 +808,12 @@ ApplicationWindow {
             visible: Vpn.pending
             Layout.fillWidth: true
             materialIcon: "alt_route"
-            text: Translation.tr("Routing changes are not applied yet. Applying restarts the VPN; if sing-box cannot start with them, the previous config is restored.")
+            text: Translation.tr("Routing changes are not applied yet. Applying restarts Xray; if it fails to start, the previous config is restored.")
 
             StyledButton {
                 text: Vpn.isRoutingBusy ? Translation.tr("Applying...") : Translation.tr("Apply")
                 enabled: Vpn.busy === ""
-                onClicked: Vpn.applyRouting(false)
+                onClicked: Vpn.applyRouting()
             }
         }
 
@@ -928,7 +918,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Appearance.colors.colSubtext
-                text: Translation.tr("Lists come from runetfreedom/russia-v2ray-rules-dat, MetaCubeX/meta-rules-dat and SagerNet (the first that has the name). Pin one with @: youtube@metacubex, ru@sagernet.")
+                text: Translation.tr("GeoSite and GeoIP use Xray's installed .dat files. Legacy @source suffixes and app/path matches must be removed or disabled.")
             }
 
             ConfigRow {
@@ -1000,7 +990,7 @@ ApplicationWindow {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                // Without match: a hand-written sing-box rule, shown as its fields
+                                // Without match: a hand-written Xray rule
                                 text: ruleDelegate.modelData.match !== undefined ? Array.from(ruleDelegate.modelData.match).join(", ") : JSON.stringify(Object.assign({}, ruleDelegate.modelData, {
                                     "action": undefined,
                                     "enabled": undefined
@@ -1040,12 +1030,7 @@ ApplicationWindow {
                 ActionButton {
                     text: Vpn.isRoutingBusy ? Translation.tr("Applying...") : Translation.tr("Apply")
                     enabled: Vpn.busy === "" && Vpn.pending
-                    onClicked: Vpn.applyRouting(false)
-                }
-                ActionButton {
-                    text: Translation.tr("Update lists")
-                    enabled: Vpn.busy === "" && Vpn.hasSubscription
-                    onClicked: Vpn.applyRouting(true)
+                    onClicked: Vpn.applyRouting()
                 }
                 ActionButton {
                     text: Translation.tr("Clear")
@@ -1083,7 +1068,7 @@ ApplicationWindow {
                         parts.push(Translation.tr("unmatched traffic: %1").arg(info.final === "direct" ? Translation.tr("Direct") : Translation.tr("Through VPN")));
                     let t = parts.length > 0 ? Translation.tr("The provider sends: %1.").arg(parts.join(", ")) : Translation.tr("The provider sends no routing of its own.");
                     if ((info.dropped ?? 0) > 0)
-                        t += " " + Translation.tr("Entries without an equivalent here (Xray-only matchers): %1, left out.").arg(info.dropped);
+                        t += " " + Translation.tr("Unsupported provider entries skipped: %1.").arg(info.dropped);
                     return t + " " + Translation.tr("It is merged in by itself and refreshed with the subscription: its rules go after yours, so yours win.");
                 }
             }
@@ -1216,7 +1201,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Appearance.colors.colSubtext
-                text: Translation.tr("All routing settings and rules, the ones created above included. A rule is { \"action\": \"proxy\" | \"direct\" | \"block\", \"match\": [\"geoip:ru\", \"domain:example.com\", ...] }; without \"match\", its other fields go to sing-box as a route rule as they are (e.g. \"network\": \"udp\", \"port\": [443]). Takes effect on Apply.")
+                text: Translation.tr("A rule has an action (proxy, direct, block) and a match list, or native Xray conditions such as network and port. Takes effect on Apply.")
             }
 
             Rectangle {
@@ -1290,10 +1275,9 @@ ApplicationWindow {
             }
 
             NoticeBox {
-                visible: Vpn.overlayText.trim().length > 0
                 Layout.fillWidth: true
                 materialIcon: "merge"
-                text: Translation.tr("Also merged over the generated config: your sing-box overlay %1").arg(Vpn.overlayPath)
+                text: Translation.tr("Local Xray overlay: %1").arg(Vpn.overlayPath)
 
                 StyledButton {
                     text: Translation.tr("Edit")

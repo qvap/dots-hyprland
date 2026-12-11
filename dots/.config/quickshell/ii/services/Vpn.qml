@@ -6,15 +6,15 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-/* VPN: sing-box as a system unit (+ xray.service for gRPC / XHTTP nodes),
+/* VPN: native Xray TUN in ii-vpn-xray.service,
  * driven by scripts/vpn/virtualprivatenetwork.sh. State = one `state` JSON
  * poll (every 5 s, faster while a change settles). One operation at a time
  * (`busy`); start / stop go through systemd's polkit check (no password once
  * the "start without password" rule is installed), everything that writes
  * the config through pkexec. Split routing lives in
- * Config.options.vpn.routing and the user's own sing-box JSON (the overlay)
- * in ~/.config/illogical-impulse/vpn/custom.json; both take effect on
- * applyRouting() (sing-box restarts; a config it cannot start with is rolled
+ * Config.options.vpn.routing and the user's own Xray JSON (the overlay)
+ * in ~/.config/illogical-impulse/vpn/custom-xray.json; both take effect on
+ * applyRouting() (Xray restarts; a config it cannot start with is rolled
  * back). `pending` = either differs from what is in force.
  * The provider's word (headers / body lines of the subscription: title,
  * traffic, expiry, banners, its routing / DNS / fragmentation / node order)
@@ -30,12 +30,13 @@ QtObject {
     id: root
 
     property string scriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/vpn/virtualprivatenetwork.sh`
-    property string overlayPath: `${FileUtils.trimFileProtocol(Directories.shellConfig)}/vpn/custom.json`
-    property string providerPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/vpn/provider.json`
+    property string overlayPath: `${FileUtils.trimFileProtocol(Directories.shellConfig)}/vpn/custom-xray.json`
+    property string providerPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/vpn-xray/provider.json`
 
     // Last `state` poll
     property bool polled: false
     property bool installed: true
+    property bool managed: false
     property string unit: "inactive"
     property bool enabled: false // Autostart at boot
     property bool online: false
@@ -44,7 +45,7 @@ QtObject {
     property var profiles: []
     property bool hasSubscription: false
     property bool killswitch: false
-    // The kill switch holds traffic back: sing-box died while it was up
+    // The kill switch holds traffic back: Xray died while it was up
     property bool blocking: false
     property bool passwordless: false
     property var appliedRouting: ({})
@@ -63,8 +64,7 @@ QtObject {
     // A root half is restarting the units itself (`state`): the unit and the
     // kill switch pass through states that are no real change
     property bool restarting: false
-    // Start / stop / restart too pass through "kill switch up, sing-box not"
-    // (it is ordered before sing-box): no "traffic blocked" for those
+    // Start / stop / restart too pass through "kill switch up, Xray not".
     readonly property bool holdBlocking: restarting || ["start", "stop", "restart"].includes(busy)
     // Bumped when an operation ends: a poll started before that is stale
     property int opGen: 0
@@ -104,7 +104,7 @@ QtObject {
     // inactive | connecting | active | offline | disconnecting | blocked |
     // failed | unavailable
     readonly property string status: {
-        if (!installed)
+        if (!installed || !managed)
             return "unavailable";
         if (busy === "stop" || unit === "deactivating")
             return "disconnecting";
@@ -121,7 +121,7 @@ QtObject {
     readonly property string statusText: {
         switch (status) {
         case "unavailable":
-            return Translation.tr("sing-box is not installed");
+            return installed ? Translation.tr("Xray will be prepared when you load or update a subscription.") : Translation.tr("Xray is not installed");
         case "active":
             return Translation.tr("Connected");
         case "connecting":
@@ -142,7 +142,7 @@ QtObject {
     readonly property bool routingPending: canon(routing) !== canon(appliedRouting)
     // Only the user's part (the provider's is put in force by itself)
     readonly property bool userRoutingPending: canon(routing, false) !== canon(appliedRouting, false)
-    readonly property bool pending: installed && hasSubscription && (routingPending || customPending)
+    readonly property bool pending: managed && profiles.length > 0 && (routingPending || customPending)
 
     property Timer refreshTimer
     property Timer settleTimer
@@ -151,12 +151,10 @@ QtObject {
     property Process opProc
     property Process pingProc
     property Process speedtestProc
-    property Process migrateProc
     property Process checkProc
     property Timer checkTimer
     property FileView providerFile
     property FileView overlayFile
-    property Connections configConnections
 
     // --- Routing (Config.options.vpn.routing) ---
 
@@ -250,11 +248,9 @@ QtObject {
         Config.options.vpn.routing.rules = [];
     }
 
-    // Routing + overlay into force; refresh = download the geosite / geoip
-    // lists again even if fresh
-    function applyRouting(refresh) {
-        if (busy === "")
-            run("routing", ["apply", JSON.stringify(routingObject())].concat(refresh ? ["refresh"] : []));
+    function applyRouting() {
+        if (busy === "" && managed && profiles.length > 0)
+            run("routing", ["apply", JSON.stringify(routingObject())]);
     }
 
     // The routing as the JSON the Advanced editor shows (routing.py's form)
@@ -325,11 +321,19 @@ QtObject {
         if (busy !== "")
             return;
         resetCommandStatus();
-        if (up && needsSubscription) {
-            subscriptionStatus = Translation.tr("Enter subscription URL to continue.");
+        if (!installed) {
+            lastError = statusText;
             return;
         }
-        run(up ? "start" : "stop", [up ? "start" : "stop"]);
+        if (up && (!managed || profiles.length === 0)) {
+            if (hasSubscription)
+                updateSubscription(); // First click prepares Xray, it does not switch the tunnel.
+            else
+                subscriptionStatus = Translation.tr("Enter subscription URL to continue.");
+            return;
+        }
+        if (managed)
+            run(up ? "start" : "stop", [up ? "start" : "stop"]);
     }
 
     function restart() {
@@ -338,16 +342,16 @@ QtObject {
     }
 
     function setAutostart(enable) {
-        if (busy === "" && enable !== enabled)
+        if (busy === "" && managed && enable !== enabled)
             run("autostart", [enable ? "enable" : "disable"]);
     }
 
     function setKillswitch(enable) {
-        if (busy === "" && enable !== killswitch)
+        if (busy === "" && managed && enable !== killswitch)
             run("killswitch", ["killswitch", enable ? "on" : "off"]);
     }
 
-    // Lift a kill switch left blocking by a dead sing-box (a plain stop)
+    // Lift a kill switch left blocking by a dead Xray (a plain stop)
     function release() {
         if (busy === "" && blocking)
             run("stop", ["stop"]);
@@ -370,6 +374,10 @@ QtObject {
     }
 
     function subscribe(url) {
+        if (!installed) {
+            subscriptionStatus = statusText;
+            return;
+        }
         const cleanUrl = url.trim();
         if (cleanUrl.length === 0) {
             subscriptionStatus = Translation.tr("Enter subscription URL to continue.");
@@ -381,22 +389,22 @@ QtObject {
         subscriptionUrl = cleanUrl;
         // The URL is the provider's access token: in the environment, which
         // only this user can read, not in argv (any user's `ps` shows that)
-        run("subscribe", ["subscribe"], Object.assign(subscriptionEnv(), {
+        run("subscribe", ["subscribe"], Object.assign(subscriptionEnv(true), {
             "II_VPN_URL": cleanUrl
         }));
     }
 
     function updateSubscription() {
-        if (busy === "" && hasSubscription) {
+        if (busy === "" && installed && hasSubscription) {
             resetCommandStatus();
-            run("update", ["update"], subscriptionEnv());
+            run("update", ["update"], subscriptionEnv(true));
         }
     }
 
     // The provider's info again (traffic, expiry, its routing) without
     // applying the nodes: no root; `updateAvailable` if they changed
     function checkSubscription() {
-        if (!hasSubscription || checkProc.running || busy === "subscribe" || busy === "update")
+        if (!managed || !hasSubscription || profiles.length === 0 || checkProc.running || busy === "subscribe" || busy === "update")
             return;
         isChecking = true;
         checkProc.environment = subscriptionEnv();
@@ -410,10 +418,13 @@ QtObject {
             checkSubscription();
     }
 
-    function subscriptionEnv() {
-        return Config.options.vpn.sendHwid ? {
-            "II_VPN_HWID": "1"
-        } : {};
+    function subscriptionEnv(withRouting) {
+        let env = {};
+        if (Config.options.vpn.sendHwid)
+            env.II_VPN_HWID = "1";
+        if (withRouting)
+            env.II_VPN_ROUTING = JSON.stringify(routingObject(false));
+        return env;
     }
 
     function formatBytes(n) {
@@ -450,7 +461,7 @@ QtObject {
     property string autoAppliedProvider: ""
     function autoApplyProvider() {
         const key = canon(routing);
-        if (!polled || !installed || !hasSubscription || busy !== "" || !passwordless || !routingPending || userRoutingPending || customPending || key === autoAppliedProvider)
+        if (!polled || restarting || !managed || profiles.length === 0 || !hasSubscription || busy !== "" || !passwordless || !routingPending || userRoutingPending || customPending || key === autoAppliedProvider)
             return;
         autoAppliedProvider = key;
         run("routing", ["apply", JSON.stringify(routingObject())]);
@@ -465,7 +476,7 @@ QtObject {
     }
 
     function openLogs() {
-        Quickshell.execDetached(["bash", "-c", `${Config.options.apps.terminal} journalctl -f -n 200 -u sing-box -u xray`]);
+        Quickshell.execDetached(["bash", "-c", `${Config.options.apps.terminal} journalctl -f -n 200 -u ii-vpn-xray -u ii-vpn-xray-killswitch`]);
     }
 
     function testPing() {
@@ -514,19 +525,9 @@ QtObject {
         opProc.running = true;
     }
 
-    // The old setup's custom rules / subscription URL, once
-    function migrate() {
-        if (!Config.options.vpn.migrated && !migrateProc.running)
-            migrateProc.running = true;
-    }
-
     Component.onCompleted: {
-        // FileView does not create the overlay's directory when saving
-        Quickshell.execDetached(["mkdir", "-p", FileUtils.parentDirectory(overlayPath)]);
         refresh();
         refreshTimer.start();
-        if (Config.ready)
-            migrate();
         // After the first poll (hasSubscription known)
         Qt.callLater(() => firstCheck.start());
     }
@@ -534,14 +535,6 @@ QtObject {
     property Timer firstCheck: Timer {
         interval: 30000
         onTriggered: root.checkIfDue()
-    }
-
-    configConnections: Connections {
-        target: Config
-        function onReadyChanged() {
-            if (Config.ready)
-                root.migrate();
-        }
     }
 
     onOnlineChanged: if (online)
@@ -583,9 +576,11 @@ QtObject {
                 try {
                     const s = JSON.parse(text);
                     root.installed = s.installed;
+                    root.managed = s.managed ?? false;
                     root.restarting = s.restarting ?? false;
-                    if (!root.restarting)
-                        root.unit = s.unit || "inactive";
+                    if (root.restarting)
+                        return;
+                    root.unit = s.unit || "inactive";
                     root.enabled = s.enabled ?? false;
                     root.online = s.online ?? false;
                     root.activeProfile = s.profile ?? "";
@@ -621,9 +616,9 @@ QtObject {
         onExited: (exitCode, exitStatus) => {
             const lines = opOutput.text.trim().split("\n");
             const err = lines.find(l => l.startsWith("ERR:"));
-            // sing-box was not running: saved, not tried (restart_checked)
+            // Xray was not running: saved, not tried
             const unchecked = lines.some(l => l.startsWith("UNCHECKED:"));
-            // Nodes the import dropped (xray_split.py): "SKIPPED:tag<TAB>why"
+            // Nodes the import rejected: "SKIPPED:tag<TAB>why"
             const skipped = lines.filter(l => l.startsWith("SKIPPED:")).map(l => l.substring(8));
             const kind = opProc.kind;
             root.busy = "";
@@ -666,34 +661,6 @@ QtObject {
             }
             root.refresh();
             root.settleTimer.restart();
-        }
-    }
-
-    migrateProc: Process {
-        command: ["bash", root.scriptPath, "migrate"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let m;
-                try {
-                    m = JSON.parse(text);
-                } catch (e) {
-                    console.warn("[Vpn] migration failed:", text);
-                    return;
-                }
-                const r = m.routing;
-                if (r && Config.options.vpn.routing.rules.length === 0) {
-                    const c = Config.options.vpn.routing;
-                    c.rules = r.rules ?? [];
-                    c.fakeip = r.fakeip ?? false;
-                    c.remoteDns = r.remoteDns ?? "8.8.8.8";
-                    c.hysteria2UpMbps = r.hysteria2UpMbps ?? 0;
-                    c.hysteria2DownMbps = r.hysteria2DownMbps ?? 0;
-                }
-                if (m.overlay && Object.keys(m.overlay).length > 0 && root.overlayText.trim().length === 0)
-                    root.overlayFile.setText(JSON.stringify(m.overlay, null, 2) + "\n");
-                Config.options.vpn.migrated = true;
-                root.refresh();
-            }
         }
     }
 

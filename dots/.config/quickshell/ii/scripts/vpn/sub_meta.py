@@ -21,16 +21,16 @@
 # `routing` is the provider's part of the routing (routing.py, the
 # "provider" key; routing.py validates it again as root): the profile's
 # Block / Proxy / Direct lists as matcher rules (in that order: a site the
-# provider proxies wins over its geosite in Direct), what Xray matchers have
-# no word for here dropped (routingInfo.dropped counts them), its DNS servers and
+# provider proxies wins over its geosite in Direct), unsupported matchers
+# dropped (routingInfo.dropped counts them), its DNS servers and
 # hosts, FakeDNS, and the headers `sort-order` and `fragmentation-*`.
 # Profile format (Happ / INCY):
 #   { "Name", "GlobalProxy": "true" | "false", "RemoteDNSType": "DoH" | "DoU",
 #     "RemoteDNSDomain", "RemoteDNSIP", "DomesticDNSType", "DomesticDNSDomain",
 #     "DomesticDNSIP", "DnsHosts": { domain: ip }, "FakeDNS", "DirectSites",
 #     "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp", ... }
-# Xray-only fields (DomainStrategy, Geoipurl / Geositeurl: .dat files) are
-# ignored: geosite / geoip names come from routing.py's .srs sources.
+# Provider Geoipurl/Geositeurl are not used; the service uses Xray's packaged
+# .dat assets and never installs a provider's binary data as root.
 
 import base64
 import gzip
@@ -291,10 +291,8 @@ def site_matcher(v):
     kind, sep, rest = v.partition(":")
     kind = kind.lower() if sep else ""
     if kind == "geosite":
-        # geosite:name@attr: attributes have no .srs; the whole list instead
-        # would route more than asked: dropped.
         name = rest.strip().lower()
-        return "geosite:" + name if NAME_RE.match(name) and "@" not in name else None
+        return "geosite:" + name if re.fullmatch(r"[a-z0-9_.-]+(?:@[a-z0-9_.!-]+)?", name) else None
     if kind in ("domain", "full", "keyword"):
         return "%s:%s" % (kind, rest.strip()) if rest.strip() and DOMAIN_RE.match(rest.strip()) else None
     if kind == "regexp":
@@ -304,7 +302,7 @@ def site_matcher(v):
             return None
         return "regexp:" + rest if rest else None
     if kind == "dotless":
-        return None
+        return "dotless:" + rest if not rest or DOMAIN_RE.fullmatch(rest) else None
     if sep and kind in ("ext", "geoip"):
         return None
     if not sep:
@@ -483,7 +481,7 @@ def meta_of(headers, body, profile_path):
     if truthy(pick(headers, meta, "fragmentation-enable")):
         routing["fragment"] = True
     # What only informs (the panel shows it) apart: `routing` is compared
-    # with the applied one, a change there restarts sing-box.
+    # with the applied one, a change there restarts Xray.
     out["routingInfo"] = {"name": routing.pop("name", ""), "dropped": routing.pop("dropped", 0),
                           "final": routing.get("final", "")}
     if not routing["rules"]:
