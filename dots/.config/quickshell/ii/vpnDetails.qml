@@ -12,8 +12,8 @@ import Quickshell
 import qs
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.ii.sidebarRight.vpn
 
 ApplicationWindow {
     id: root
@@ -91,7 +91,7 @@ ApplicationWindow {
                     leftMargin: 12
                 }
                 color: Appearance.colors.colOnLayer0
-                text: Translation.tr("VPN") + " " + Translation.tr("Details")
+                text: Translation.tr("VPN")
                 font {
                     family: Appearance.font.family.title
                     pixelSize: Appearance.font.pixelSize.title
@@ -188,72 +188,40 @@ ApplicationWindow {
             }
         }
 
-        Rectangle {
-            id: bottomTabsPanel
-            Layout.fillWidth: true
-            Layout.margins: 5
-            implicitHeight: 72
-            color: Appearance.m3colors.m3surfaceContainerLow
-            radius: Appearance.rounding.windowRounding - root.contentPadding
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: false
+            Layout.fillHeight: false
+            Layout.margins: 6
+            spacing: 8
 
-            RowLayout {
-                anchors {
-                    fill: parent
-                    margins: 8
-                }
-                spacing: 8
+            Repeater {
+                model: root.pages
 
-                Repeater {
-                    model: root.pages
+                StyledButton {
+                    id: tab
+                    required property int index
+                    required property var modelData
+                    implicitHeight: 44
+                    horizontalPadding: 20
+                    checked: root.currentPage === index
+                    colBackgroundChecked: Appearance.colors.colSecondaryContainer
+                    colForegroundChecked: Appearance.colors.colOnSecondaryContainer
+                    colForegroundUnchecked: Appearance.colors.colOnSurfaceVariant
+                    text: modelData.name
+                    onClicked: root.currentPage = index
 
-                    TabButton {
-                        required property int index
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        padding: 0
-                        checked: root.currentPage === index
-                        onClicked: root.currentPage = index
-                        background: null
-                        PointingHandInteraction {}
-
-                        contentItem: Rectangle {
-                            radius: Appearance.rounding.full
-                            color: parent.checked ? (parent.down ? Appearance.colors.colSecondaryContainerActive : parent.hovered ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colSecondaryContainer) : (parent.down ? Appearance.colors.colLayer1Active : parent.hovered ? Appearance.colors.colLayer1Hover : ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1))
-
-                            Behavior on color {
-                                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                            }
-
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: 2
-
-                                MaterialSymbol {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: modelData.icon
-                                    iconSize: 24
-                                    fill: root.currentPage === index ? 1 : 0
-                                    font.weight: (root.currentPage === index || parent.parent.hovered) ? Font.DemiBold : Font.Normal
-                                    color: root.currentPage === index ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer1
-
-                                    Behavior on color {
-                                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                                    }
-                                }
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: modelData.name
-                                    font.pixelSize: 14
-                                    color: root.currentPage === index ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer1
-
-                                    Behavior on color {
-                                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                                    }
-                                }
-                            }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        MaterialSymbol {
+                            text: tab.modelData.icon
+                            fill: tab.checked ? 1 : 0
+                            color: tab.colForeground
+                            iconSize: 22
+                        }
+                        StyledText {
+                            text: tab.text
+                            color: tab.colForeground
                         }
                     }
                 }
@@ -265,165 +233,11 @@ ApplicationWindow {
         forceWidth: true
         baseWidth: 620
 
-        ContentSection {
-            icon: "monitoring"
-            title: Translation.tr("Status")
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 8
 
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: Math.max(180, statusContent.implicitHeight + 28)
-                radius: Appearance.rounding.large
-                color: Appearance.colors.colLayer1
-
-                RowLayout {
-                    id: statusContent
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 22
-                        rightMargin: 22
-                    }
-                    spacing: 20
-
-                    Item {
-                        Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: 140
-                        implicitHeight: 140
-
-                        Item {
-                            id: vpnCookie
-                            anchors.centerIn: parent
-                            implicitWidth: 120
-                            implicitHeight: 120
-                            rotation: continuousRotation + leapRotation
-
-                            property bool loading: Vpn.status === "connecting" || Vpn.status === "disconnecting"
-                            property double baseShapeSize: 120
-                            property double leapZoomSize: 120 * 1.2
-                            property double leapZoomProgress: 0
-                            property list<var> shapes: [MaterialShape.Shape.SoftBurst, MaterialShape.Shape.Cookie9Sided, MaterialShape.Shape.Pentagon, MaterialShape.Shape.Pill, MaterialShape.Shape.Sunny, MaterialShape.Shape.Cookie4Sided, MaterialShape.Shape.Oval]
-                            property int shapeIndex: 1
-                            property double continuousRotation: 0
-                            property double leapRotation: 0
-
-                            onLoadingChanged: {
-                                if (!loading) {
-                                    leapAnimation.stop();
-                                    leapRotation = 0;
-                                    leapZoomProgress = 0;
-                                    shapeIndex = 1;
-                                }
-                            }
-
-                            RotationAnimation on continuousRotation {
-                                running: vpnCookie.loading || Vpn.status === "active"
-                                duration: 12000
-                                easing.type: Easing.Linear
-                                loops: Animation.Infinite
-                                from: 0
-                                to: 360
-                            }
-                            Timer {
-                                interval: 800
-                                running: vpnCookie.loading
-                                repeat: true
-                                onTriggered: leapAnimation.start()
-                            }
-                            ParallelAnimation {
-                                id: leapAnimation
-                                PropertyAction {
-                                    target: vpnCookie
-                                    property: "shapeIndex"
-                                    value: (vpnCookie.shapeIndex + 1) % vpnCookie.shapes.length
-                                }
-                                RotationAnimation {
-                                    target: vpnCookie
-                                    direction: RotationAnimation.Shortest
-                                    property: "leapRotation"
-                                    to: (vpnCookie.leapRotation + 90) % 360
-                                    duration: 350
-                                    easing.type: Easing.InOutQuad
-                                }
-                                NumberAnimation {
-                                    target: vpnCookie
-                                    property: "leapZoomProgress"
-                                    from: 0
-                                    to: 1
-                                    duration: 750
-                                    easing.type: Easing.BezierSpline
-                                    easing.bezierCurve: Appearance.animationCurves.standard
-                                }
-                            }
-
-                            MaterialShape {
-                                id: shape
-                                anchors.centerIn: parent
-                                shape: vpnCookie.loading ? vpnCookie.shapes[vpnCookie.shapeIndex] : MaterialShape.Shape.Cookie9Sided
-                                implicitSize: {
-                                    if (!vpnCookie.loading)
-                                        return vpnCookie.baseShapeSize;
-                                    const leapZoomDiff = vpnCookie.leapZoomSize - vpnCookie.baseShapeSize;
-                                    const progressFirstHalf = Math.min(vpnCookie.leapZoomProgress, 0.5) * 2;
-                                    const progressSecondHalf = Math.max(vpnCookie.leapZoomProgress - 0.5, 0) * 2;
-                                    return vpnCookie.baseShapeSize + leapZoomDiff * progressFirstHalf - leapZoomDiff * progressSecondHalf;
-                                }
-                                color: Vpn.blocking ? Appearance.colors.colErrorContainer : Vpn.on ? (vpnMouseArea.containsMouse ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainer) : (vpnMouseArea.containsMouse ? Appearance.colors.colLayer3Hover : ColorUtils.transparentize(Appearance.colors.colLayer3))
-
-                                Behavior on color {
-                                    animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(shape)
-                                }
-
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-                        }
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: Vpn.blocking ? "gpp_bad" : "power_settings_new"
-                            iconSize: 42
-                            color: Vpn.blocking ? Appearance.colors.colOnErrorContainer : Vpn.on ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurfaceVariant
-                        }
-
-                        ButtonMouseArea {
-                            id: vpnMouseArea
-                            anchors.fill: parent
-                            onClicked: Vpn.toggle()
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: Vpn.statusText
-                            wrapMode: Text.Wrap
-                            font.pixelSize: Appearance.font.pixelSize.huge
-                            font.weight: 600
-                            color: Appearance.colors.colOnLayer1
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: Vpn.activeProfile.length > 0 ? Vpn.activeProfile : Translation.tr("No active profile")
-                            elide: Text.ElideRight
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.normal
-                        }
-
-                        StyledText {
-                            visible: Vpn.lastError.length > 0
-                            Layout.fillWidth: true
-                            text: Vpn.lastError
-                            wrapMode: Text.Wrap
-                            color: Appearance.colors.colError
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                        }
-                    }
-                }
-            }
+            VpnConnectionCard {}
 
             NoticeBox {
                 visible: Vpn.blocking
@@ -437,13 +251,8 @@ ApplicationWindow {
                     onClicked: Vpn.release()
                 }
             }
-        }
 
-        ContentSection {
-            icon: "hub"
-            title: Translation.tr("Active node")
-
-            ProfileSelector {}
+            VpnDiagnostics {}
         }
 
         ContentSection {
@@ -514,25 +323,6 @@ ApplicationWindow {
                     text: Translation.tr("Turn on/off without password")
                     enabled: Vpn.busy === ""
                     onClicked: Vpn.setupPasswordless()
-                }
-            }
-        }
-
-        ContentSection {
-            icon: "speed"
-            title: Translation.tr("Diagnostics")
-
-            ConfigRow {
-                uniform: true
-                ActionButton {
-                    text: Vpn.isPinging ? Translation.tr("Pinging...") : Vpn.pingResult !== "" ? Translation.tr("Ping") + ": " + Vpn.pingResult : Translation.tr("Check Ping")
-                    enabled: !Vpn.isPinging
-                    onClicked: Vpn.testPing()
-                }
-                ActionButton {
-                    text: Vpn.isSpeedtesting ? Translation.tr("Testing...") : Vpn.speedResult !== "" ? Vpn.speedResult : Translation.tr("Speedtest")
-                    enabled: !Vpn.isSpeedtesting
-                    onClicked: Vpn.testSpeed()
                 }
             }
         }
@@ -684,59 +474,43 @@ ApplicationWindow {
 
             Repeater {
                 model: Vpn.profiles
-                delegate: Rectangle {
+                delegate: StyledButton {
                     id: nodeDelegate
                     required property var modelData
                     readonly property bool switching: Vpn.busy === "select" && Vpn.selecting === modelData.tag
+                    readonly property bool selected: modelData.isActive
                     Layout.fillWidth: true
-                    implicitHeight: nodeRow.implicitHeight + 22
+                    implicitHeight: 60
+                    horizontalPadding: 16
                     radius: Appearance.rounding.normal
-                    color: modelData.isActive ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer1
+                    colBackground: selected ? Appearance.colors.colSecondaryContainer : Appearance.m3colors.m3surfaceContainerHigh
+                    colForeground: selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                    enabled: Vpn.busy === ""
+                    text: modelData.name
+                    onClicked: if (!selected) Vpn.selectProfile(modelData.tag)
 
-                    RowLayout {
-                        id: nodeRow
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                            verticalCenter: parent.verticalCenter
-                            leftMargin: 14
-                            rightMargin: 14
-                        }
+                    contentItem: RowLayout {
                         spacing: 12
-
                         MaterialSymbol {
-                            text: nodeDelegate.modelData.isActive ? "radio_button_checked" : "radio_button_unchecked"
-                            iconSize: 22
-                            color: nodeDelegate.modelData.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                            text: nodeDelegate.selected ? "check_circle" : "dns"
+                            fill: nodeDelegate.selected ? 1 : 0
+                            iconSize: 24
+                            color: nodeDelegate.colForeground
                         }
 
-                        ColumnLayout {
+                        StyledText {
                             Layout.fillWidth: true
-                            spacing: 2
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: nodeDelegate.modelData.name
-                                elide: Text.ElideRight
-                                color: nodeDelegate.modelData.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                font.weight: nodeDelegate.modelData.isActive ? Font.Medium : Font.Normal
-                            }
-
-                            StyledText {
-                                text: nodeDelegate.switching ? Translation.tr("Switching node...") : nodeDelegate.modelData.type
-                                color: nodeDelegate.modelData.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
-                                opacity: nodeDelegate.modelData.isActive ? 0.72 : 1
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                            }
+                            text: nodeDelegate.text
+                            elide: Text.ElideRight
+                            color: nodeDelegate.colForeground
+                            font.pixelSize: Appearance.font.pixelSize.normal
+                            font.weight: nodeDelegate.selected ? Font.DemiBold : Font.Normal
                         }
 
-                        ActionButton {
-                            Layout.fillWidth: false
-                            implicitWidth: 120
-                            text: nodeDelegate.modelData.isActive ? Translation.tr("Connected") : Translation.tr("Select")
-                            enabled: !nodeDelegate.modelData.isActive && Vpn.busy === ""
-                            onClicked: Vpn.selectProfile(nodeDelegate.modelData.tag)
+                        StyledText {
+                            text: nodeDelegate.switching ? Translation.tr("Switching node...") : nodeDelegate.modelData.type
+                            color: nodeDelegate.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                            font.pixelSize: Appearance.font.pixelSize.smallie
                         }
                     }
                 }
@@ -1300,65 +1074,6 @@ ApplicationWindow {
     Component {
         id: routingPage
         RoutingPage {}
-    }
-
-    component ProfileSelector: StyledComboBox {
-        id: profileSelector
-        Layout.fillWidth: true
-        model: ScriptModel {
-            values: Vpn.profiles
-        }
-
-        displayText: currentIndex >= 0 && Vpn.profiles[currentIndex] ? Vpn.profiles[currentIndex].name : Translation.tr("Select profile")
-        currentIndex: Vpn.profiles.findIndex(item => item.isActive)
-        onActivated: index => {
-            const profile = Vpn.profiles[index];
-            if (profile && !profile.isActive)
-                Vpn.selectProfile(profile.tag);
-        }
-
-        delegate: ItemDelegate {
-            id: profileDelegate
-            width: profileSelector.width
-            highlighted: profileSelector.highlightedIndex === profileDelegate.index
-            required property int index
-            required property var modelData
-            property string profileType: modelData?.type ?? ""
-            property string profileName: modelData?.name ?? ""
-            property bool isActive: highlighted || hovered
-            property color colText: isActive ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer3
-
-            contentItem: RowLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 12
-                anchors.rightMargin: 18
-
-                StyledText {
-                    Layout.fillWidth: true
-                    color: profileDelegate.colText
-                    text: profileDelegate.profileName
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                Rectangle {
-                    visible: profileDelegate.profileType.length > 0
-                    implicitHeight: 22
-                    implicitWidth: typeLabel.implicitWidth + 14
-                    radius: 999
-                    color: profileDelegate.isActive ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer3
-
-                    StyledText {
-                        id: typeLabel
-                        anchors.centerIn: parent
-                        text: profileDelegate.profileType
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        color: profileDelegate.isActive ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer3
-                    }
-                }
-            }
-        }
     }
 
     // Title, traffic and expiry from the provider, its links
