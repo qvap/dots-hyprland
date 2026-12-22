@@ -1,3 +1,4 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -34,7 +35,10 @@ Item {
                     "icon": "bookmark_heart",
                     "name": Translation.tr("Anime")
                 }
-            ] : [])]
+            ] : []), {
+                "icon": "lightbulb",
+                "name": Translation.tr("WLED")
+            }]
     property int tabCount: swipeView.count
 
     function focusActiveItem() {
@@ -107,6 +111,7 @@ Item {
         Toolbar {
             visible: tabButtonList.length > 0
             Layout.alignment: Qt.AlignHCenter
+            scale: Math.min(1, Math.max(0, root.width - 2 * root.sidebarPadding) / implicitWidth)
             enableShadow: false
             ToolbarTabBar {
                 id: tabBar
@@ -140,7 +145,13 @@ Item {
                     }
                 }
 
-                contentChildren: [...(root.aiChatEnabled ? [aiChat.createObject()] : []), ...(root.translatorEnabled ? [translator.createObject()] : []), ...((root.tabButtonList.length === 0 || (!root.aiChatEnabled && !root.translatorEnabled && root.animeCloset)) ? [placeholder.createObject()] : []), ...(root.animeEnabled ? [anime.createObject()] : []),]
+                contentChildren: [
+                    ...(root.aiChatEnabled ? [aiChat.createObject()] : []),
+                    ...(root.translatorEnabled ? [translator.createObject()] : []),
+                    ...(root.animeEnabled && !root.animeCloset ? [anime.createObject()] : []),
+                    wled.createObject(),
+                    ...(root.animeCloset ? [anime.createObject()] : [])
+                ]
             }
         }
 
@@ -161,13 +172,10 @@ Item {
             Anime {}
         }
         Component {
-            id: placeholder
-            Item {
-                StyledText {
-                    anchors.centerIn: parent
-                    text: root.animeCloset ? Translation.tr("Nothing") : Translation.tr("Enjoy your empty sidebar...")
-                    color: Appearance.colors.colSubtext
-                }
+            id: wled
+            Loader {
+                active: SwipeView.isCurrentItem && GlobalStates.sidebarLeftOpen
+                sourceComponent: WledPanel {}
             }
         }
     }

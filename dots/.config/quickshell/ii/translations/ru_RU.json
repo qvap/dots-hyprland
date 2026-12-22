@@ -1457,5 +1457,8 @@
   "Expired %1": "Истекла %1",
   "Until %1 (%2 d.)": "До %1 (%2 дн.)",
   "final: proxy | direct | provider": "final: proxy | direct | provider",
-  "%1: true | false": "%1: true | false"
+  "%1: true | false": "%1: true | false",
+  "WLED": "WLED",
+  "IP address or hostname": "IP-адрес или имя устройства",
+  "Invalid address": "Некорректный адрес"
 }

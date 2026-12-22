@@ -818,6 +818,9 @@ Singleton {
                     property bool enable: false
                     property int delay: 300 // Delay before sending request. Reduces (potential) rate limits and lag.
                 }
+                property JsonObject wled: JsonObject {
+                    property string address: ""
+                }
                 property JsonObject ai: JsonObject {
                     property bool textFadeIn: false
                 }
